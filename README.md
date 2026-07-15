@@ -29,6 +29,26 @@ Go 1.25 or newer is required by the current Charm v2 dependencies.
 go install github.com/Rhythmicc/nut/cmd/nut@latest
 ```
 
+### Prebuilt binaries
+
+Every version tag such as `v0.1.0` produces a GitHub Release with archives for
+macOS (Apple Silicon and Intel), Linux (x86_64 and ARM64), and Windows x86_64.
+Download the archive that matches your platform from the
+[Releases page](https://github.com/Rhythmicc/nut/releases), extract it, and put
+`nut` (or `nut.exe`) somewhere on your `PATH`.
+
+For example, on an Apple Silicon Mac:
+
+```sh
+curl -LO https://github.com/Rhythmicc/nut/releases/download/vVERSION/nut_VERSION_darwin_arm64.tar.gz
+tar -xzf nut_VERSION_darwin_arm64.tar.gz
+install -m 755 nut /usr/local/bin/nut
+```
+
+Replace both `VERSION` values with the release number without its leading `v`.
+Each release includes `checksums.txt`; verify the downloaded archive with
+`shasum -a 256 -c checksums.txt` before installing it.
+
 For local development:
 
 ```sh
@@ -116,6 +136,18 @@ go test ./...
 go vet ./...
 go build ./cmd/nut
 ```
+
+## Releasing
+
+Push an annotated version tag after the release commit is on `main`:
+
+```sh
+git tag -a v0.1.0 -m "v0.1.0"
+git push origin v0.1.0
+```
+
+GitHub Actions tests the tag, cross-compiles the five supported targets, adds
+SHA-256 checksums, and creates (or updates on rerun) the GitHub Release.
 
 The main packages are:
 
