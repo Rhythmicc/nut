@@ -1,0 +1,130 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Run tests
+        run: go test ./...
+
+      - name: Run vet
+        run: go vet ./...
+
+  build:
+    name: Build ${{ matrix.label }}
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: darwin
+            goarch: arm64
+            label: macOS ARM64
+            asset: darwin_arm64
+            extension: ""
+            archive: tar.gz
+          - goos: darwin
+            goarch: amd64
+            label: macOS Intel
+            asset: darwin_amd64
+            extension: ""
+            archive: tar.gz
+          - goos: linux
+            goarch: amd64
+            label: Linux x86_64
+            asset: linux_amd64
+            extension: ""
+            archive: tar.gz
+          - goos: linux
+            goarch: arm64
+            label: Linux ARM64
+            asset: linux_arm64
+            extension: ""
+            archive: tar.gz
+          - goos: windows
+            goarch: amd64
+            label: Windows x86_64
+            asset: windows_amd64
+            extension: .exe
+            archive: zip
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Build archive
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          ASSET: ${{ matrix.asset }}
+          EXTENSION: ${{ matrix.extension }}
+          ARCHIVE: ${{ matrix.archive }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          binary="nut${EXTENSION}"
+          mkdir -p dist
+          CGO_ENABLED=0 go build -trimpath \
+            -ldflags="-s -w -X main.version=${GITHUB_REF_NAME}" \
+            -o "dist/${binary}" ./cmd/nut
+          if [[ "${ARCHIVE}" == "zip" ]]; then
+            (cd dist && zip "nut_${version}_${ASSET}.zip" "${binary}")
+          else
+            tar -C dist -czf "dist/nut_${version}_${ASSET}.tar.gz" "${binary}"
+          fi
+
+      - name: Upload release asset
+        uses: actions/upload-artifact@v4
+        with:
+          name: nut_${{ matrix.asset }}
+          path: dist/nut_*
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download release assets
+        uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+
+      - name: Generate checksums and create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release
+          shasum -a 256 nut_* > checksums.txt
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" nut_* checksums.txt --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" nut_* checksums.txt \
+              --title "NUT ${GITHUB_REF_NAME}" --generate-notes
+          fi
